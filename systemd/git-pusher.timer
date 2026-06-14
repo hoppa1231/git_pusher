@@ -1,0 +1,11 @@
+[Unit]
+Description=Run git-pusher once per day
+
+[Timer]
+OnCalendar=*-*-* 00:05:00
+RandomizedDelaySec=1800
+Persistent=true
+Unit=git-pusher.service
+
+[Install]
+WantedBy=timers.target

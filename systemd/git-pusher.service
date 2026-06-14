@@ -1,0 +1,17 @@
+[Unit]
+Description=Random daily Git commit and push runner
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=git-pusher
+Group=git-pusher
+Environment=HOME=/var/lib/git-pusher
+WorkingDirectory=/opt/git-pusher
+ExecStart=/usr/bin/python3 /opt/git-pusher/git_pusher.py --config /etc/git-pusher/config.json
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

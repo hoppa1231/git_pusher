@@ -1,0 +1,23 @@
+{
+  "workdir": "/var/lib/git-pusher/repos",
+  "timezone": "Europe/Moscow",
+  "active_from": "09:00",
+  "active_to": "23:00",
+  "min_interval_minutes": 20,
+  "max_daily_events": 10,
+  "marker_file": ".activity-log.jsonl",
+  "author_name": "Your Name",
+  "author_email": "you@example.com",
+  "repos": [
+    {
+      "name": "public",
+      "url": "git@github.com:USER/PUBLIC_REPO.git",
+      "branch": "main"
+    },
+    {
+      "name": "private",
+      "url": "git@github.com:USER/PRIVATE_REPO.git",
+      "branch": "main"
+    }
+  ]
+}
