@@ -6,6 +6,9 @@
   "min_interval_minutes": 20,
   "max_daily_events": 10,
   "marker_file": ".activity-log.jsonl",
+  "notify_url": "http://185.58.204.104:2005/notify",
+  "notify_token_env": "NOTIFY_API_TOKEN",
+  "notify_source": "git-pusher",
   "author_name": "Your Name",
   "author_email": "you@example.com",
   "repos": [

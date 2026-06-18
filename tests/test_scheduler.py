@@ -16,6 +16,9 @@ class SchedulerTests(unittest.TestCase):
             active_to=(now + dt.timedelta(hours=5)).time().replace(microsecond=0),
             timezone=timezone,
             min_interval=dt.timedelta(minutes=20),
+            notify_url=git_pusher.DEFAULT_NOTIFY_URL,
+            notify_token_env="NOTIFY_API_TOKEN",
+            notify_source="git-pusher",
             author_name=None,
             author_email=None,
             repos=[],
@@ -55,6 +58,35 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(config.active_to, dt.time(20, 0))
         self.assertEqual(config.min_interval, dt.timedelta(minutes=15))
         self.assertEqual(str(config.timezone), "Europe/Moscow")
+
+    def test_notification_payload_contains_commit_counts(self) -> None:
+        config = git_pusher.Config(
+            workdir=Path("/tmp/git-pusher-test"),
+            active_from=dt.time(9, 0),
+            active_to=dt.time(23, 0),
+            timezone=git_pusher.ZoneInfo("Europe/Moscow"),
+            min_interval=dt.timedelta(minutes=20),
+            notify_url=git_pusher.DEFAULT_NOTIFY_URL,
+            notify_token_env="NOTIFY_API_TOKEN",
+            notify_source="git-pusher",
+            author_name=None,
+            author_email=None,
+            repos=[],
+        )
+        summary = git_pusher.RunSummary(
+            planned={"ITR_Alerts": 3, "SystemOKR_PTZ": 2},
+            completed={"ITR_Alerts": 3, "SystemOKR_PTZ": 1},
+            errors=[],
+        )
+
+        payload = git_pusher.notification_payload(config, summary)
+
+        self.assertEqual(payload["type"], "info")
+        self.assertEqual(payload["title"], "Git commits done")
+        self.assertEqual(payload["source"], "git-pusher")
+        self.assertIn("Completed 4 of 5 planned commit pushes", payload["message"])
+        self.assertIn("ITR_Alerts: 3", payload["message"])
+        self.assertIn("SystemOKR_PTZ: 1", payload["message"])
 
 
 if __name__ == "__main__":

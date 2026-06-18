@@ -8,6 +8,7 @@
 - случайное количество коммитов от `0` до `max_daily_events`;
 - окно активности по нужной таймзоне, например `Europe/Moscow`;
 - минимальный интервал между коммитами через `min_interval_minutes`;
+- итоговое уведомление владельцу в Telegram через HTTP notify API;
 - работа без внешних Python-зависимостей;
 - запуск каждый день через `systemd timer`.
 
@@ -24,6 +25,9 @@
   "min_interval_minutes": 20,
   "max_daily_events": 10,
   "marker_file": ".activity-log.jsonl",
+  "notify_url": "http://185.58.204.104:2005/notify",
+  "notify_token_env": "NOTIFY_API_TOKEN",
+  "notify_source": "git-pusher",
   "author_name": "Your Name",
   "author_email": "you@example.com",
   "repos": [
@@ -42,6 +46,28 @@
 ```
 
 `min_interval_minutes` задает минимальную паузу между коммитами внутри одного репозитория. Если окно активности слишком короткое для выбранного количества событий, раннер уменьшит количество событий так, чтобы сохранить интервал.
+
+## Уведомления
+
+После каждого дневного запуска раннер отправляет итоговое уведомление:
+
+- `info`, если все запланированные commit+push выполнены;
+- `critical`, если запуск остановился на ошибке.
+
+В сообщении указывается дата, общее количество выполненных commit+push, количество запланированных событий и разбивка по репозиториям. Секреты, токены и приватные ключи в payload не отправляются.
+
+Токен берется только из env-переменной, по умолчанию `NOTIFY_API_TOKEN`. Для systemd положи его в `/etc/git-pusher/env`:
+
+```bash
+ssh moscow 'sudo install -m 600 -o git-pusher -g git-pusher /dev/null /etc/git-pusher/env'
+ssh moscow 'sudo sh -c "printf \"%s\n\" \"NOTIFY_API_TOKEN=PASTE_TOKEN_HERE\" > /etc/git-pusher/env"'
+```
+
+После изменения env-файла перезапусти daemon:
+
+```bash
+ssh moscow 'sudo systemctl daemon-reload'
+```
 
 ## Проверка локально
 

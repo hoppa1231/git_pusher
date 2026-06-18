@@ -11,12 +11,15 @@ import random
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 DEFAULT_CONFIG = "/etc/git-pusher/config.json"
+DEFAULT_NOTIFY_URL = "http://185.58.204.104:2005/notify"
 
 
 @dataclass(frozen=True)
@@ -35,9 +38,31 @@ class Config:
     active_to: dt.time
     timezone: ZoneInfo
     min_interval: dt.timedelta
+    notify_url: str
+    notify_token_env: str
+    notify_source: str
     author_name: str | None
     author_email: str | None
     repos: list[RepoConfig]
+
+
+@dataclass
+class RunSummary:
+    planned: dict[str, int]
+    completed: dict[str, int]
+    errors: list[str]
+
+    @property
+    def total_planned(self) -> int:
+        return sum(self.planned.values())
+
+    @property
+    def total_completed(self) -> int:
+        return sum(self.completed.values())
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
 
 
 def run(command: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
@@ -97,6 +122,9 @@ def load_config(path: Path) -> Config:
         active_to=parse_time(str(data.get("active_to", "23:00"))),
         timezone=parse_timezone(str(data.get("timezone", "Europe/Moscow"))),
         min_interval=dt.timedelta(minutes=min_interval_minutes),
+        notify_url=str(data.get("notify_url", DEFAULT_NOTIFY_URL)),
+        notify_token_env=str(data.get("notify_token_env", "NOTIFY_API_TOKEN")),
+        notify_source=str(data.get("notify_source", "git-pusher")),
         author_name=data.get("author_name"),
         author_email=data.get("author_email"),
         repos=repos,
@@ -213,6 +241,61 @@ def build_plan(config: Config) -> list[tuple[dt.datetime, RepoConfig, int]]:
     return sorted(events, key=lambda item: item[0])
 
 
+def format_repo_counts(counts: dict[str, int]) -> str:
+    if not counts:
+        return "none"
+    return ", ".join(f"{repo}: {count}" for repo, count in sorted(counts.items()))
+
+
+def notification_payload(config: Config, summary: RunSummary) -> dict[str, str]:
+    run_date = dt.datetime.now(config.timezone).date().isoformat()
+    if summary.ok:
+        return {
+            "type": "info",
+            "title": "Git commits done",
+            "message": (
+                f"Date: {run_date}. Completed {summary.total_completed} of {summary.total_planned} planned "
+                f"commit pushes. By repo: {format_repo_counts(summary.completed)}."
+            ),
+            "source": config.notify_source,
+        }
+
+    return {
+        "type": "critical",
+        "title": "Git pusher error",
+        "message": (
+            f"Date: {run_date}. Completed {summary.total_completed} of {summary.total_planned} planned "
+            f"commit pushes. By repo: {format_repo_counts(summary.completed)}. "
+            f"Errors: {'; '.join(summary.errors[:3])}."
+        ),
+        "source": config.notify_source,
+    }
+
+
+def send_notification(config: Config, payload: dict[str, str]) -> None:
+    token = os.environ.get(config.notify_token_env)
+    if not token:
+        print(f"notification skipped: {config.notify_token_env} is not set")
+        return
+
+    body = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(
+        config.notify_url,
+        data=body,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            response.read()
+        print(f"notification sent: {payload['type']} {payload['title']}")
+    except urllib.error.URLError as exc:
+        print(f"notification failed: {exc}", file=sys.stderr)
+
+
 def sleep_until(when: dt.datetime) -> None:
     seconds = (when - dt.datetime.now(when.tzinfo)).total_seconds()
     if seconds > 0:
@@ -220,18 +303,34 @@ def sleep_until(when: dt.datetime) -> None:
         time.sleep(seconds)
 
 
-def run_once(config: Config, sleep_schedule: bool) -> None:
+def run_once(config: Config, sleep_schedule: bool) -> RunSummary:
     plan = build_plan(config)
+    summary = RunSummary(
+        planned={repo.name: 0 for repo in config.repos},
+        completed={repo.name: 0 for repo in config.repos},
+        errors=[],
+    )
+    for _, repo, _ in plan:
+        summary.planned[repo.name] += 1
+
     if not plan:
         print("selected 0 events for today")
-        return
+        return summary
 
     print(f"selected {len(plan)} event(s) for today")
     for when, repo, event_id in plan:
         if sleep_schedule:
             sleep_until(when)
         print(f"{repo.name}: running event {event_id} scheduled at {when.isoformat(timespec='seconds')}")
-        commit_and_push(config, repo, event_id)
+        try:
+            commit_and_push(config, repo, event_id)
+            summary.completed[repo.name] += 1
+        except Exception as exc:
+            message = f"{repo.name} event {event_id}: {exc}"
+            summary.errors.append(message)
+            print(f"error: {message}", file=sys.stderr)
+            break
+    return summary
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -249,7 +348,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.seed is not None:
             random.seed(args.seed)
         config = load_config(Path(args.config))
-        run_once(config, sleep_schedule=not args.no_sleep)
+        summary = run_once(config, sleep_schedule=not args.no_sleep)
+        send_notification(config, notification_payload(config, summary))
     except Exception as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

@@ -8,6 +8,7 @@ Type=simple
 User=git-pusher
 Group=git-pusher
 Environment=HOME=/var/lib/git-pusher
+EnvironmentFile=-/etc/git-pusher/env
 WorkingDirectory=/opt/git-pusher
 ExecStart=/usr/bin/python3 /opt/git-pusher/git_pusher.py --config /etc/git-pusher/config.json
 Restart=on-failure
