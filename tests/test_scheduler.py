@@ -88,6 +88,37 @@ class SchedulerTests(unittest.TestCase):
         self.assertIn("ITR_Alerts: 3", payload["message"])
         self.assertIn("SystemOKR_PTZ: 1", payload["message"])
 
+    def test_plan_notification_payload_contains_expected_final_report_time(self) -> None:
+        config = git_pusher.Config(
+            workdir=Path("/tmp/git-pusher-test"),
+            active_from=dt.time(9, 0),
+            active_to=dt.time(23, 0),
+            timezone=git_pusher.ZoneInfo("Europe/Moscow"),
+            min_interval=dt.timedelta(minutes=20),
+            notify_url=git_pusher.DEFAULT_NOTIFY_URL,
+            notify_token_env="NOTIFY_API_TOKEN",
+            notify_source="git-pusher",
+            author_name=None,
+            author_email=None,
+            repos=[],
+        )
+        summary = git_pusher.RunSummary(
+            planned={"ITR_Alerts": 5, "SystemOKR_PTZ": 0},
+            completed={"ITR_Alerts": 0, "SystemOKR_PTZ": 0},
+            errors=[],
+            final_report_at=dt.datetime(2026, 6, 19, 22, 30, tzinfo=config.timezone),
+        )
+
+        payload = git_pusher.plan_notification_payload(config, summary)
+
+        self.assertEqual(payload["type"], "info")
+        self.assertEqual(payload["title"], "Git pusher plan")
+        self.assertEqual(payload["source"], "git-pusher")
+        self.assertIn("Planned commit pushes: 5", payload["message"])
+        self.assertIn("ITR_Alerts: 5", payload["message"])
+        self.assertIn("SystemOKR_PTZ: 0", payload["message"])
+        self.assertIn("Final report expected at: 2026-06-19T22:30+03:00", payload["message"])
+
 
 if __name__ == "__main__":
     unittest.main()

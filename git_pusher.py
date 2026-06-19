@@ -51,6 +51,7 @@ class RunSummary:
     planned: dict[str, int]
     completed: dict[str, int]
     errors: list[str]
+    final_report_at: dt.datetime | None = None
 
     @property
     def total_planned(self) -> int:
@@ -247,6 +248,26 @@ def format_repo_counts(counts: dict[str, int]) -> str:
     return ", ".join(f"{repo}: {count}" for repo, count in sorted(counts.items()))
 
 
+def format_report_time(value: dt.datetime | None) -> str:
+    if value is None:
+        return "unknown"
+    return value.isoformat(timespec="minutes")
+
+
+def plan_notification_payload(config: Config, summary: RunSummary) -> dict[str, str]:
+    run_date = dt.datetime.now(config.timezone).date().isoformat()
+    return {
+        "type": "info",
+        "title": "Git pusher plan",
+        "message": (
+            f"Date: {run_date}. Planned commit pushes: {summary.total_planned}. "
+            f"By repo: {format_repo_counts(summary.planned)}. "
+            f"Final report expected at: {format_report_time(summary.final_report_at)}."
+        ),
+        "source": config.notify_source,
+    }
+
+
 def notification_payload(config: Config, summary: RunSummary) -> dict[str, str]:
     run_date = dt.datetime.now(config.timezone).date().isoformat()
     if summary.ok:
@@ -255,7 +276,8 @@ def notification_payload(config: Config, summary: RunSummary) -> dict[str, str]:
             "title": "Git commits done",
             "message": (
                 f"Date: {run_date}. Completed {summary.total_completed} of {summary.total_planned} planned "
-                f"commit pushes. By repo: {format_repo_counts(summary.completed)}."
+                f"commit pushes. By repo: {format_repo_counts(summary.completed)}. "
+                f"Final report sent at: {dt.datetime.now(config.timezone).isoformat(timespec='minutes')}."
             ),
             "source": config.notify_source,
         }
@@ -305,13 +327,17 @@ def sleep_until(when: dt.datetime) -> None:
 
 def run_once(config: Config, sleep_schedule: bool) -> RunSummary:
     plan = build_plan(config)
+    final_report_at = plan[-1][0] if plan and sleep_schedule else dt.datetime.now(config.timezone)
     summary = RunSummary(
         planned={repo.name: 0 for repo in config.repos},
         completed={repo.name: 0 for repo in config.repos},
         errors=[],
+        final_report_at=final_report_at,
     )
     for _, repo, _ in plan:
         summary.planned[repo.name] += 1
+
+    send_notification(config, plan_notification_payload(config, summary))
 
     if not plan:
         print("selected 0 events for today")
